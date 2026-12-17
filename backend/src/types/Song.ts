@@ -1,11 +1,20 @@
 import { callAPIAndCacheResponse } from '@/api/getApi'
+import axios from 'axios'
 import { Image, loadImage } from 'skia-canvas'
 import { downloadFile } from '@/api/downloadFile'
 import { getServerByPriority, Server } from '@/types/Server'
 import mainAPI from '@/types/_Main'
-import { Bestdoriurl } from '@/config'
+import { Bestdoriurl, HHWX_Url } from '@/config'
+import { isDrawableChart } from '@/components/previewChart'
 import { stringToNumberArray } from '@/types/utils'
 import { assetErrorImageBuffer } from "@/image/utils";
+
+interface HhwxChartResponse {
+    success: boolean;
+    data?: { songId: number; difficulty: string; chart: unknown };
+}
+
+const chartRequestTimeoutMs = 5000;
 
 export const difficultyName = {//难度名称
     0: "easy",
@@ -221,8 +230,21 @@ export class Song {
         return tagNameList[this.tag]
     }
     async getSongChart(difficultyId: number): Promise<Object> {
-        const songChart = await callAPIAndCacheResponse(`${Bestdoriurl}/api/charts/${this.songId}/${difficultyName[difficultyId]}.json`)
-        return songChart
+        const difficulty = difficultyName[difficultyId];
+        try {
+            const { data: response } = await axios.get<HhwxChartResponse>(
+                `${HHWX_Url}/api/bandori/charts/${this.songId}/${difficulty}`,
+                { signal: AbortSignal.timeout(chartRequestTimeoutMs) },
+            );
+            const chartData = response?.data;
+            if (response?.success === true && chartData?.songId === Number(this.songId)
+                && chartData.difficulty === difficulty && isDrawableChart(chartData.chart)) {
+                return chartData.chart;
+            }
+        } catch {
+            // Try Bestdori when the HHWX request fails or times out.
+        }
+        return callAPIAndCacheResponse(`${Bestdoriurl}/api/charts/${this.songId}/${difficulty}.json`);
     }
 
     /*
